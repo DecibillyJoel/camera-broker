@@ -32,7 +32,8 @@ jobs:
           set -euo pipefail
           useradd -m builder
           chown -R builder:builder source
-          su builder -c 'cd source/packaging && makepkg -f --noconfirm'
+          # package() only installs files, so the runtime depends are not needed here.
+          su builder -c 'cd source/packaging && makepkg -f --nodeps --noconfirm'
 
       - name: Sign the package
         env:

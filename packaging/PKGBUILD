@@ -1,0 +1,34 @@
+# Builds the tagged source of this repository. Bump pkgver together with the tag.
+pkgname=camera-broker
+pkgver=0.2.1
+pkgrel=1
+pkgdesc='Experimental on-demand C200 broker and maintained DKMS video driver'
+arch=('x86_64')
+url='https://github.com/DecibillyJoel/camera-broker'
+license=('GPL-2.0-or-later')
+depends=('python' 'python-gobject' 'gstreamer' 'gst-plugins-base' 'gst-plugins-good' 'dkms' 'systemd' 'wireplumber')
+makedepends=('clang' 'llvm' 'lld')
+source=("$pkgname::git+${url}.git#tag=v$pkgver")
+sha256sums=('SKIP')
+
+package() {
+  cd "$srcdir/$pkgname"
+  local dkms="$pkgdir/usr/src/camera-broker-$pkgver"
+  install -d "$pkgdir/usr/lib/camera-broker/camera_broker" "$dkms/driver/upstream" "$dkms/include"
+  install -m644 camera_broker/*.py "$pkgdir/usr/lib/camera-broker/camera_broker/"
+  install -m644 include/*.h "$dkms/include/"
+  install -m644 driver/Makefile driver/camera_broker_video.c driver/broker_*.h "$dkms/driver/"
+  install -m644 driver/upstream/*.h driver/upstream/COPYING "$dkms/driver/upstream/"
+  install -m644 packaging/dkms.conf "$dkms/dkms.conf"
+  install -Dm644 packaging/deploy.py "$pkgdir/usr/lib/camera-broker/deploy.py"
+  local file
+  for file in camera-broker.service camera-broker.sysusers camera-broker.tmpfiles \
+      72-camera-broker.rules 90-camera-broker.conf camera-broker.modprobe camera-broker.modules-load config.toml; do
+    install -Dm644 "packaging/$file" "$pkgdir/usr/share/camera-broker/staged/$file"
+  done
+  install -Dm644 README.md "$pkgdir/usr/share/doc/camera-broker/README.md"
+  install -Dm644 VALIDATION.md "$pkgdir/usr/share/doc/camera-broker/VALIDATION.md"
+  install -Dm644 driver/README.md "$pkgdir/usr/share/doc/camera-broker/driver.md"
+  install -Dm644 driver/SOURCE.md "$pkgdir/usr/share/doc/camera-broker/SOURCE.md"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/camera-broker/LICENSE"
+}

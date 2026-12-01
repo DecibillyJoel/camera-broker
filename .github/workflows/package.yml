@@ -1,0 +1,115 @@
+name: Package
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and sign
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    steps:
+      - name: Install build packages
+        run: pacman -Syu --noconfirm git gnupg
+
+      - name: Check out the tagged source
+        uses: actions/checkout@v4
+        with:
+          path: source
+
+      - name: Build the package
+        run: |
+          set -euo pipefail
+          useradd -m builder
+          chown -R builder:builder source
+          su builder -c 'cd source/packaging && makepkg -f --noconfirm'
+
+      - name: Sign the package
+        env:
+          PACMAN_GPG_PRIVATE_KEY: ${{ secrets.PACMAN_GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          install -d -m700 /root/.gnupg
+          printf '%s' "$PACMAN_GPG_PRIVATE_KEY" | gpg --batch --quiet --import
+          key_id=$(gpg --list-secret-keys --with-colons | awk -F: '/^sec:/{print $5; exit}')
+          test -n "$key_id"
+          for file in source/packaging/*.pkg.tar.zst; do
+            gpg --batch --yes --local-user "$key_id" --detach-sign "$file"
+          done
+
+      - name: Upload the signed package
+        uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: |
+            source/packaging/*.pkg.tar.zst
+            source/packaging/*.pkg.tar.zst.sig
+          retention-days: 7
+
+  publish:
+    name: Publish the pacman repository
+    needs: build
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    steps:
+      - name: Install publish packages
+        run: pacman -Syu --noconfirm git gnupg
+
+      - name: Download the signed package
+        uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: incoming
+
+      - name: Check out the repository key
+        uses: actions/checkout@v4
+        with:
+          path: source
+          sparse-checkout: packaging
+
+      - name: Import the repository key
+        env:
+          PACMAN_GPG_PRIVATE_KEY: ${{ secrets.PACMAN_GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          install -d -m700 /root/.gnupg
+          printf '%s' "$PACMAN_GPG_PRIVATE_KEY" | gpg --batch --quiet --import
+          gpg --list-secret-keys --with-colons | awk -F: '/^sec:/{print $5; exit}' > /tmp/keyid
+          test -s /tmp/keyid
+
+      - name: Assemble and push the repository tree
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git clone --quiet "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" repo
+          cd repo
+          if git fetch --quiet --depth=1 origin pacman; then
+            git checkout --quiet -B pacman FETCH_HEAD
+          else
+            git checkout --quiet --orphan pacman
+            git rm -rqf .
+          fi
+          mkdir -p x86_64
+          cp ../incoming/*.pkg.tar.zst ../incoming/*.pkg.tar.zst.sig x86_64/
+          repo-add --sign --key "$(cat /tmp/keyid)" x86_64/camera-broker.db.tar.gz x86_64/*.pkg.tar.zst
+          rm -f x86_64/*.old
+          cp ../source/packaging/pacman-key.asc pacman-key.asc
+          : > .nojekyll
+          git add --all
+          package=$(basename ../incoming/*.pkg.tar.zst .pkg.tar.zst)
+          git commit --quiet -m "Publish ${package}"
+          git push --quiet origin pacman

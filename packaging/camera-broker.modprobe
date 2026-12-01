@@ -1,0 +1,2 @@
+# Module options; boot loading is staged separately for explicit deployment.
+options camera_broker_video devices=1 video_nr=42 card_label="Camera Broker C200" exclusive_caps=0

@@ -1,0 +1,9 @@
+physical_device = "auto"
+virtual_device = "/dev/video42"
+control_device = "/dev/camera-broker-control"
+initial_preset = "/etc/camera-broker/initial-preset.ini"
+state_file = "/var/lib/camera-broker/settings.json"
+width = 2560
+height = 1440
+fps = 30
+enforce_seconds = 2.0

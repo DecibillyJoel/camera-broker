@@ -1,0 +1,32 @@
+[Unit]
+Description=Experimental on-demand Anker C200 camera broker
+After=systemd-udevd.service systemd-modules-load.service dev-video42.device
+Requires=dev-video42.device
+ConditionPathExists=/etc/camera-broker/initial-preset.ini
+ConditionPathExists=/dev/camera-broker-control
+ConditionPathExists=/dev/video42
+
+[Service]
+Type=simple
+User=camera-broker
+Group=camera-broker
+Environment=PYTHONPATH=/usr/lib/camera-broker
+ExecStart=/usr/bin/python3 -B -m camera_broker --config /etc/camera-broker/config.toml
+StateDirectory=camera-broker
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStopSec=8
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+# PrivateDevices would hide the required physical/virtual devices.
+
+[Install]
+WantedBy=multi-user.target

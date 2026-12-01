@@ -1,0 +1,18 @@
+# Build output and review logs are never committed.
+*.log
+*.pyc
+__pycache__/
+.pytest_cache/
+dist/
+driver/build-*/
+
+# Compiled test harnesses.
+driver/tests/abi_layout
+driver/tests/abi_layout32
+driver/tests/descriptor
+driver/tests/live_rpc
+driver/tests/live_rpc32
+driver/tests/live_stream
+driver/tests/live_stream32
+driver/tests/tokens
+tests/mixed_reader

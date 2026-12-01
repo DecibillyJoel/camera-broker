@@ -27,7 +27,6 @@ package() {
     install -Dm644 "packaging/$file" "$pkgdir/usr/share/camera-broker/staged/$file"
   done
   install -Dm644 README.md "$pkgdir/usr/share/doc/camera-broker/README.md"
-  install -Dm644 VALIDATION.md "$pkgdir/usr/share/doc/camera-broker/VALIDATION.md"
   install -Dm644 driver/README.md "$pkgdir/usr/share/doc/camera-broker/driver.md"
   install -Dm644 driver/SOURCE.md "$pkgdir/usr/share/doc/camera-broker/SOURCE.md"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/camera-broker/LICENSE"

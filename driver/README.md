@@ -137,8 +137,7 @@ kernel translation/locking to check native, i386 time32/time64 and format reques
 classification, preservation of the original wire command, interrupted locking,
 and control/event requests outside the queue lock. It does not test kernel
 compat argument marshaling. Native and `-m32` live harnesses were subsequently
-run successfully during the separately approved temporary host test on 7.2.5;
-see `../VALIDATION.md` for evidence and limits.
+run successfully during the separately approved temporary host test on 7.2.5.
 Run each RPC harness against a fresh module since it registers synthetic controls.
 
 ## Opt-in synthetic live tests

@@ -110,8 +110,10 @@ Small queue/control metadata allocations are separate from the frame-byte budget
 At most 256 distinct scalar controls may be registered (ENOSPC thereafter);
 identical re-registration remains allowed across producer reconnects.
 
-Module parameters `devices=1 video_nr=42 card_label=... exclusive_caps=0` remain
-accepted. Only one device is supported. Capture capabilities are always fixed;
+Module parameters `devices=1 card_label=... exclusive_caps=0` remain accepted.
+`video_nr` defaults to `-1`, so the kernel picks the device number and the udev
+rule supplies the fixed name `/dev/camera-broker`. Only one device is supported.
+Capture capabilities are always fixed;
 exclusive_caps does not turn this into an output node. max_buffers is accepted
 for old configurations but does not lower the ABI3 32-buffer ceiling.
 
@@ -149,8 +151,8 @@ service stopped. These programs never load a module or
 open a physical camera. The stream test checks virtual QUERYCAP identity first:
 
 ```sh
-driver/tests/live_stream --explicit-live-test /dev/video42 /dev/camera-broker-control
-driver/tests/live_rpc --explicit-live-test /dev/video42
+driver/tests/live_stream --explicit-live-test /dev/camera-broker /dev/camera-broker-control
+driver/tests/live_rpc --explicit-live-test /dev/camera-broker
 ```
 
 The stream suite has a 30-second watchdog and timed thread joins. It exercises:

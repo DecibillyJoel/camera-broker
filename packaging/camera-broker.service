@@ -1,10 +1,10 @@
 [Unit]
 Description=Experimental on-demand Anker C200 camera broker
-After=systemd-udevd.service systemd-modules-load.service dev-video42.device
-Requires=dev-video42.device
+After=systemd-udevd.service systemd-modules-load.service dev-camera\x2dbroker.device
+BindsTo=dev-camera\x2dbroker.device
 ConditionPathExists=/etc/camera-broker/initial-preset.ini
 ConditionPathExists=/dev/camera-broker-control
-ConditionPathExists=/dev/video42
+ConditionPathExists=/dev/camera-broker
 
 [Service]
 Type=simple

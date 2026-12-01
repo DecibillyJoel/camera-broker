@@ -1,6 +1,6 @@
 # Builds the tagged source of this repository. Bump pkgver together with the tag.
 pkgname=camera-broker
-pkgver=0.2.1
+pkgver=0.2.2
 pkgrel=1
 pkgdesc='Experimental on-demand C200 broker and maintained DKMS video driver'
 arch=('x86_64')

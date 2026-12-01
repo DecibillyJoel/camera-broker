@@ -17,7 +17,7 @@
 #include <media/videobuf2-memops.h>
 #include "camera_broker.h"
 
-static int devices = 1, video_nr = 42, max_buffers = CB_MAX_BUFFERS;
+static int devices = 1, video_nr = -1, max_buffers = CB_MAX_BUFFERS;
 static char *card_label = "Camera Broker";
 static bool exclusive_caps;
 module_param(devices, int, 0444);

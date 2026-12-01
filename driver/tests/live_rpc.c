@@ -97,7 +97,7 @@ int main(int argc, char **argv)
 	pthread_t thread;
 
 	if (argc != 3 || strcmp(argv[1], "--explicit-live-test")) {
-		fputs("Not run. Requires --explicit-live-test /dev/video42; fresh module, no service.\n", stderr);
+		fputs("Not run. Requires --explicit-live-test /dev/camera-broker; fresh module, no service.\n", stderr);
 		return 2;
 	}
 	alarm(30);

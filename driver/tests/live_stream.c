@@ -409,7 +409,7 @@ static void memory_tests(int service, const char *path)
 int main(int argc, char **argv)
 {
 	if (argc!=4 || strcmp(argv[1],"--explicit-live-test")) {
-		fprintf(stderr,"OPT-IN ONLY: %s --explicit-live-test /dev/video42 /dev/camera-broker-control\n",argv[0]);
+		fprintf(stderr,"OPT-IN ONLY: %s --explicit-live-test /dev/camera-broker /dev/camera-broker-control\n",argv[0]);
 		return 77;
 	}
 	alarm(30); /* bounded failure even if a kernel wait regresses */

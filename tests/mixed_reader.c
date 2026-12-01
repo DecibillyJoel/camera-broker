@@ -86,7 +86,7 @@ int main(int argc, char **argv)
 {
     if (argc==2 && !strcmp(argv[1],"--self-test")) { self_test(); return 0; }
     if (argc!=4 || strcmp(argv[1],"--explicit-real-camera-test")) {
-        fputs("Opt-in required: --explicit-real-camera-test /dev/video42 native|raw|scaled\n",stderr);
+        fputs("Opt-in required: --explicit-real-camera-test /dev/camera-broker native|raw|scaled\n",stderr);
         return 77;
     }
     unsigned w, h, rate, frames, fourcc;

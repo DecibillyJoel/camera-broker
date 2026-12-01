@@ -1,5 +1,5 @@
 physical_device = "auto"
-virtual_device = "/dev/video42"
+virtual_device = "/dev/camera-broker"
 control_device = "/dev/camera-broker-control"
 initial_preset = "/etc/camera-broker/initial-preset.ini"
 state_file = "/var/lib/camera-broker/settings.json"

@@ -7,4 +7,4 @@ ACTION!="remove", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}==
 ACTION!="remove", SUBSYSTEM=="video4linux", ATTRS{idVendor}=="291a", ATTRS{idProduct}=="3369", TAG-="uaccess", OWNER:="camera-broker", GROUP:="camera-broker", MODE:="0600"
 ACTION!="remove", SUBSYSTEM=="media", ATTRS{idVendor}=="291a", ATTRS{idProduct}=="3369", TAG-="uaccess", OWNER:="camera-broker", GROUP:="camera-broker", MODE:="0600"
 ACTION!="remove", SUBSYSTEM=="misc", KERNEL=="camera-broker-control", TAG-="uaccess", OWNER:="camera-broker", GROUP:="camera-broker", MODE:="0600"
-ACTION!="remove", SUBSYSTEM=="video4linux", KERNEL=="video42", ATTR{name}=="Camera Broker C200", OWNER:="camera-broker", GROUP:="video", MODE:="0660", TAG+="uaccess", TAG+="systemd"
+ACTION!="remove", SUBSYSTEM=="video4linux", ATTR{name}=="Camera Broker C200", SYMLINK+="camera-broker", OWNER:="camera-broker", GROUP:="video", MODE:="0660", TAG+="uaccess", TAG+="systemd"

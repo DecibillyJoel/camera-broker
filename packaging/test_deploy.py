@@ -153,9 +153,12 @@ class PackagingPolicyTests(unittest.TestCase):
         self.assertIn('camera-broker.modules-load config.toml', pkgbuild)
         self.assertNotIn('$pkgdir/etc/modules-load.d', pkgbuild)
         service = (self.directory / 'camera-broker.service').read_text()
-        self.assertIn('Requires=dev-video42.device', service)
-        self.assertIn('systemd-modules-load.service dev-video42.device', service)
-        self.assertTrue(any('KERNEL=="video42"' in rule and 'TAG+="systemd"' in rule for rule in self.rules))
+        self.assertIn('BindsTo=dev-camera\\x2dbroker.device', service)
+        self.assertIn('systemd-modules-load.service dev-camera\\x2dbroker.device', service)
+        self.assertNotIn('video42', service)
+        self.assertTrue(any('SYMLINK+="camera-broker"' in rule and 'TAG+="systemd"' in rule
+                            for rule in self.rules))
+        self.assertFalse(any('video42' in rule for rule in self.rules))
         options = (self.directory / 'camera-broker.modprobe').read_text()
         self.assertNotIn('max_buffers', options)
 

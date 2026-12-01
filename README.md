@@ -10,7 +10,7 @@ time. camera-broker adds a virtual camera instead. Applications open the virtual
 camera. The broker opens the real camera only while an application is streaming,
 and it releases the camera when the last stream stops.
 
-- Virtual camera `/dev/video42`, named `Camera Broker C200`.
+- Virtual camera `/dev/camera-broker`, named `Camera Broker C200`.
 - Up to 16 applications at the same time, each with its own format and frame rate.
 - Camera settings persist across restarts.
 - The real camera stays closed when nothing is streaming.
@@ -96,10 +96,13 @@ load the module and does not start the service.
 ### 5. Load the module and start the service
 
 ```sh
-sudo modprobe camera_broker_video devices=1 video_nr=42 card_label="Camera Broker C200" exclusive_caps=0
+sudo modprobe camera_broker_video devices=1 card_label="Camera Broker C200" exclusive_caps=0
 sudo systemctl daemon-reload
 sudo systemctl enable --now camera-broker.service
 ```
+
+The kernel picks the device number, so the node name changes per machine. The
+udev rule adds the fixed name `/dev/camera-broker`. Use that name everywhere.
 
 Replug the camera once after the first activation, so udev applies the new
 permissions.
@@ -111,7 +114,7 @@ Edit `/etc/camera-broker/config.toml`:
 | Key | Meaning | Default |
 | --- | --- | --- |
 | `physical_device` | The real camera node. `"auto"` picks the single by-id capture node. | `"auto"` |
-| `virtual_device` | The virtual camera path. | `/dev/video42` |
+| `virtual_device` | The virtual camera path. | `/dev/camera-broker` |
 | `control_device` | The private control endpoint. | `/dev/camera-broker-control` |
 | `initial_preset` | The preset that applies at each capture start. | `/etc/camera-broker/initial-preset.ini` |
 | `state_file` | Where saved camera settings live. | `/var/lib/camera-broker/settings.json` |
@@ -196,12 +199,13 @@ Do not force-unload the module while an application holds it. Reboot instead.
 
 ## Troubleshooting
 
-**`/dev/video42` is missing.** The module is not loaded. Run the `modprobe`
-command from step 5 and check `journalctl -k`.
+**`/dev/camera-broker` is missing.** The module is not loaded, or udev has not
+run the rule. Run the `modprobe` command from step 5 and check `journalctl -k`.
+Check the real node with `v4l2-ctl --list-devices`.
 
 **The service stops at start.** The service waits for the preset and for both
 device nodes. Check that `/etc/camera-broker/initial-preset.ini` exists and that
-`/dev/video42` and `/dev/camera-broker-control` are present.
+`/dev/camera-broker` and `/dev/camera-broker-control` are present.
 
 **The camera does not appear in an application.** WirePlumber may still list the
 real camera. Check with `pw-dump | grep -i v4l2`. Restart your session after the

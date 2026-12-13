@@ -20,6 +20,7 @@ package() {
   install -m644 driver/Makefile driver/camera_broker_video.c driver/broker_*.h "$dkms/driver/"
   install -m644 driver/upstream/*.h driver/upstream/COPYING "$dkms/driver/upstream/"
   install -m644 packaging/dkms.conf "$dkms/dkms.conf"
+  sed -i "s/^PACKAGE_VERSION=.*/PACKAGE_VERSION=\"$pkgver\"/" "$dkms/dkms.conf"
   install -Dm644 packaging/deploy.py "$pkgdir/usr/lib/camera-broker/deploy.py"
   local file
   for file in camera-broker.service camera-broker.sysusers camera-broker.tmpfiles \

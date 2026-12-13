@@ -10,11 +10,15 @@ Each open gets its own `v4l2_fh`, `vb2_queue`, format, frame interval, sequence,
 queued buffers and read state. Defaults are 2560x1440 YUYV at 1/30 second.
 YUYV and MJPG are supported at even dimensions 160x120 through 2560x1440;
 TRY_FMT clamps/rounds down and substitutes YUYV for unsupported formats.
+ENUM_FRAMESIZES reports a fixed discrete list, from 160x120 up to 2560x1440.
+Chromium ignores continuous and stepwise sizes, so the list must be discrete.
+TRY_FMT and S_FMT still accept every other even size in the range.
 YUYV is packed width*2, BT.709 limited range. MJPG is one variable-length JPEG
 per buffer, with capacity `width*height*3+65536`. JPEG contents are opaque to
 the kernel; valid encoding and conversion are the broker's responsibility.
 
 Frame intervals are continuous 1..30 FPS, rational values preserved/reduced.
+Every listed discrete size gets the same interval range.
 Zero intervals select 1/30. S_FMT and S_PARM return EBUSY after allocation or
 while streaming. Control metadata, values, menu validation, RPC and events are
 shared across clients; frame configuration never reconfigures physical hardware.

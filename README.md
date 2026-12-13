@@ -137,7 +137,10 @@ Each application negotiates its own stream:
 
 - Formats: MJPG or YUYV.
 - Size: 160×120 up to 2560×1440, even numbers only.
+- Listed sizes: a fixed list of 14 sizes from 160×120 to 2560×1440.
 - Frame rate: 1 to 30. A requested rate is a cap, not a promise.
+- Chromium ignores range-only sizes. The fixed list keeps the camera visible in
+  Electron apps such as Discord and Vesktop.
 - Scaling keeps the aspect ratio and adds letterbox bars.
 
 Camera controls are shared. When one application changes brightness or exposure,

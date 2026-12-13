@@ -362,15 +362,34 @@ static bool cb_valid_size(u32 width, u32 height)
 	       height >= CB_MIN_HEIGHT && height <= CB_FRAME_HEIGHT && !(height & 1);
 }
 
+struct cb_frame_size {
+	u32 width;
+	u32 height;
+};
+
+/*
+ * Chromium's V4L2 capture factory enumerates discrete frame sizes only and
+ * drops every device that answers with stepwise or continuous sizes. This list
+ * covers the sizes browsers, conferencing clients and V4L2 tools ask for.
+ * TRY_FMT and S_FMT still accept any even size inside the supported range.
+ */
+static const struct cb_frame_size cb_frame_sizes[] = {
+	{ 2560, 1440 }, { 1920, 1080 }, { 1600, 900 }, { 1280, 720 },
+	{ 1024, 768 }, { 960, 540 }, { 800, 600 }, { 640, 480 },
+	{ 640, 360 }, { 352, 288 }, { 320, 240 }, { 320, 180 },
+	{ 176, 144 }, { 160, 120 },
+};
+
 static int cb_enum_sizes(struct file *file, void *priv, struct v4l2_frmsizeenum *s)
 {
-	if (s->index || !cb_valid_fourcc(s->pixel_format))
+	const struct cb_frame_size *size;
+
+	if (!cb_valid_fourcc(s->pixel_format) || s->index >= ARRAY_SIZE(cb_frame_sizes))
 		return -EINVAL;
-	s->type = V4L2_FRMSIZE_TYPE_STEPWISE;
-	s->stepwise = (struct v4l2_frmsize_stepwise) {
-		.min_width = CB_MIN_WIDTH, .max_width = CB_FRAME_WIDTH, .step_width = 2,
-		.min_height = CB_MIN_HEIGHT, .max_height = CB_FRAME_HEIGHT, .step_height = 2,
-	};
+	size = &cb_frame_sizes[s->index];
+	s->type = V4L2_FRMSIZE_TYPE_DISCRETE;
+	s->discrete.width = size->width;
+	s->discrete.height = size->height;
 	return 0;
 }
 

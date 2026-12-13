@@ -197,6 +197,23 @@ static void wait_started(struct waiter *w)
 
 static void noop(int sig) { (void)sig; }
 
+/* Discrete sizing is the only form Chromium's V4L2 factory accepts. */
+static unsigned enum_frame_sizes(int fd, uint32_t fourcc, uint32_t want_w,
+		uint32_t want_h, bool *found)
+{
+	struct v4l2_frmsizeenum s = { .pixel_format = fourcc };
+	unsigned count = 0;
+
+	*found = false;
+	while (!ioctl(fd, VIDIOC_ENUM_FRAMESIZES, &s)) {
+		assert(s.type == V4L2_FRMSIZE_TYPE_DISCRETE);
+		if (s.discrete.width == want_w && s.discrete.height == want_h)
+			*found = true;
+		s.index = ++count;
+	}
+	return count;
+}
+
 static void format_tests(const char *path)
 {
 	int fd=open_video(path,false);
@@ -212,8 +229,22 @@ static void format_tests(const char *path)
 	call(fd,VIDIOC_ENUM_FMT,&desc);
 	assert(desc.pixelformat==V4L2_PIX_FMT_MJPEG && (desc.flags & V4L2_FMT_FLAG_COMPRESSED));
 	assert(desc.description[0]);
-	call(fd,VIDIOC_ENUM_FRAMESIZES,&sizes);
-	assert(sizes.type==V4L2_FRMSIZE_TYPE_STEPWISE && sizes.stepwise.step_width==2);
+	unsigned sizes_n;
+	bool found;
+	sizes_n=enum_frame_sizes(fd,V4L2_PIX_FMT_MJPEG,2560,1440,&found);
+	assert(found && sizes_n>=4 && sizes_n<=64);
+	assert(enum_frame_sizes(fd,V4L2_PIX_FMT_YUYV,1920,1080,&found) && found);
+	assert(enum_frame_sizes(fd,V4L2_PIX_FMT_YUYV,1280,720,&found) && found);
+	assert(enum_frame_sizes(fd,V4L2_PIX_FMT_MJPEG,960,540,&found) && found);
+	assert(enum_frame_sizes(fd,V4L2_PIX_FMT_YUYV,640,480,&found) && found);
+	assert(enum_frame_sizes(fd,V4L2_PIX_FMT_MJPEG,640,360,&found) && found);
+	assert(enum_frame_sizes(fd,V4L2_PIX_FMT_YUYV,320,240,&found) && found);
+	assert(enum_frame_sizes(fd,V4L2_PIX_FMT_MJPEG,160,120,&found) && found);
+	assert(enum_frame_sizes(fd,V4L2_PIX_FMT_YUYV,1281,720,&found) && !found);
+	assert(enum_frame_sizes(fd,V4L2_PIX_FMT_YUYV,640,481,&found) && !found);
+	sizes.pixel_format=V4L2_PIX_FMT_YUYV;
+	sizes.index=sizes_n;
+	fails(fd,VIDIOC_ENUM_FRAMESIZES,&sizes,EINVAL);
 	call(fd,VIDIOC_ENUM_FRAMEINTERVALS,&iv);
 	assert(iv.type==V4L2_FRMIVAL_TYPE_CONTINUOUS);
 	p.parm.capture.timeperframe=(struct v4l2_fract){1001,30000};

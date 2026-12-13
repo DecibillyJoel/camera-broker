@@ -12,10 +12,20 @@ from .memory import DurabilityError, MANUAL_MODES, SettingsMemory, SKIP_FLAGS, v
 
 
 class Hardware:
-    def __init__(self, memory):
+    def __init__(self, memory, persist_writes_before_replay=False):
         self.memory = memory
         self.lock = threading.RLock()
         self.camera = None
+        # A capture client resets every control to its default before the stream
+        # starts. Those writes reach us before the replay, so they must not
+        # replace the saved targets that the replay is about to restore.
+        self.persist_writes_before_replay = persist_writes_before_replay
+        self.replay_pending = False
+
+    def begin_capture(self):
+        """Hold saved targets until the replay of the capture start that follows."""
+        with self.lock:
+            self.replay_pending = True
 
     def attach(self, camera, preset, endpoint):
         with self.lock:
@@ -36,6 +46,7 @@ class Hardware:
 
     def detach(self):
         with self.lock:
+            self.replay_pending = False
             camera, self.camera = self.camera, None
             if camera is not None:
                 camera.close()
@@ -65,6 +76,10 @@ class Hardware:
                     previous = self.camera.get(request.id)
                     value = self.camera.set(request.id, request.value)
                     control = self.camera.descriptor(request.id)
+                    if self.replay_pending and not self.persist_writes_before_replay:
+                        # Report success so the client keeps its working state for
+                        # this stream. The replay decides the saved targets.
+                        return 0, value, control.flags
                     try:
                         self.memory.remember(control, value)
                     except DurabilityError:
@@ -106,6 +121,7 @@ class Hardware:
             if failures:
                 details = '; '.join(f'{cid:#x}: {message}' for cid, message in failures)
                 raise RuntimeError(f'Capture settings replay failed; frames withheld: {details}')
+            self.replay_pending = False
 
 
 class RequestWorker(threading.Thread):
@@ -144,7 +160,7 @@ def _serve(config, stop):
     from .v4l2 import PhysicalCamera
 
     memory = SettingsMemory(config.state_file, config.physical_device)
-    hardware = Hardware(memory)
+    hardware = Hardware(memory, config.persist_writes_before_replay)
     endpoint = BrokerEndpoint(config.control_device)
     worker_stop = threading.Event()
     worker = RequestWorker(endpoint, hardware, worker_stop)
@@ -183,6 +199,7 @@ def _serve(config, stop):
                 readers = len(clients)
                 if readers and not pipeline.active and now >= retry_stream:
                     logging.info('Starting physical capture for %d streaming reader(s)', readers)
+                    hardware.begin_capture()
                     try:
                         pipeline.start(hardware.initialize_capture)
                     except RuntimeError as error:

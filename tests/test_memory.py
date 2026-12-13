@@ -31,6 +31,9 @@ class FakeCamera:
         self.values[cid] = value
         return value
 
+    def close(self):
+        pass
+
 
 class MemoryTests(unittest.TestCase):
     def setUp(self):

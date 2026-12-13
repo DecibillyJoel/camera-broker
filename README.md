@@ -121,6 +121,7 @@ Edit `/etc/camera-broker/config.toml`:
 | `width`, `height` | Source resolution. | `2560`, `1440` |
 | `fps` | Requested source frame rate. | `30` |
 | `enforce_seconds` | How often the broker re-checks the camera state. | `2.0` |
+| `persist_writes_before_replay` | Keep control writes that arrive before the capture start replay. Chromium resets every control to its default at each stream start. | `false` |
 
 Restart the service after a change:
 

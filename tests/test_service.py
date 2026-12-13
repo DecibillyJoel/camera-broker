@@ -44,6 +44,41 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual(self.hardware.camera.values[1], 42)
         self.assertEqual(self.memory.values[1], 42)
 
+    def test_capture_reset_before_replay_is_not_persisted(self):
+        self.hardware.begin_capture()
+        self.assertEqual(self.request(value=60), (0, 60, 0))
+        self.assertEqual(self.hardware.camera.values[1], 60)
+        self.assertEqual(self.memory.values, {})
+        self.assertFalse(self.memory.path.exists())
+
+    def test_write_after_replay_is_persisted(self):
+        self.hardware.begin_capture()
+        self.hardware.initialize_capture()
+        self.assertEqual(self.request(value=60), (0, 60, 0))
+        self.assertEqual(self.memory.values, {1: 60})
+
+    def test_each_capture_reopens_the_window(self):
+        self.hardware.begin_capture()
+        self.hardware.initialize_capture()
+        self.assertEqual(self.request(value=60), (0, 60, 0))
+        self.hardware.begin_capture()
+        self.assertEqual(self.request(value=70), (0, 70, 0))
+        self.assertEqual(self.memory.values, {1: 60})
+
+    def test_detach_reopens_persistence(self):
+        self.hardware.begin_capture()
+        self.hardware.detach()
+        self.hardware.camera = FakeCamera({1: control()}, {1: 50})
+        self.assertEqual(self.request(value=60), (0, 60, 0))
+        self.assertEqual(self.memory.values, {1: 60})
+
+    def test_switch_keeps_writes_that_arrive_before_replay(self):
+        self.hardware = Hardware(self.memory, persist_writes_before_replay=True)
+        self.hardware.camera = FakeCamera({1: control()}, {1: 50})
+        self.hardware.begin_capture()
+        self.assertEqual(self.request(value=60), (0, 60, 0))
+        self.assertEqual(self.memory.values, {1: 60})
+
     def test_disconnected_camera_returns_enodev(self):
         self.hardware.camera = None
         self.assertEqual(self.request()[0], -errno.ENODEV)

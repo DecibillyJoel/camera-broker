@@ -33,6 +33,7 @@ class Config:
     height: int
     fps: int
     enforce_seconds: float
+    persist_writes_before_replay: bool = False
 
     @classmethod
     def load(cls, path):
@@ -50,4 +51,6 @@ class Config:
             raise ValueError('Physical capture must be 2560x1440 at 30 FPS')
         if not isinstance(config.enforce_seconds, (int, float)) or not 0.5 <= config.enforce_seconds <= 60:
             raise ValueError('enforce_seconds must be between 0.5 and 60')
+        if not isinstance(config.persist_writes_before_replay, bool):
+            raise ValueError('persist_writes_before_replay must be true or false')
         return config

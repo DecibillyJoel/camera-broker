@@ -36,7 +36,7 @@ class ConfigPipelineTests(unittest.TestCase):
             path = Path(directory) / 'config.toml'
             values = config().__dict__.copy()
             def save():
-                path.write_text('\n'.join(f'{k} = {repr(v)}' for k, v in values.items()))
+                path.write_text('\n'.join(f'{k} = {str(v).lower() if isinstance(v, bool) else repr(v)}' for k, v in values.items()))
             save()
             self.assertEqual(Config.load(path), config())
             values['physical_device'] = 'relative'
@@ -47,6 +47,19 @@ class ConfigPipelineTests(unittest.TestCase):
             values['width'] = 1280
             save()
             with self.assertRaisesRegex(ValueError, '2560x1440'):
+                Config.load(path)
+
+    def test_config_rejects_non_bool_persistence_switch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'config.toml'
+            values = config().__dict__.copy()
+            def save():
+                path.write_text('\n'.join(f'{k} = {str(v).lower() if isinstance(v, bool) else repr(v)}' for k, v in values.items()))
+            save()
+            self.assertFalse(Config.load(path).persist_writes_before_replay)
+            values['persist_writes_before_replay'] = 'yes'
+            save()
+            with self.assertRaisesRegex(ValueError, 'persist_writes_before_replay'):
                 Config.load(path)
 
 

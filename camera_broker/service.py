@@ -20,12 +20,17 @@ class Hardware:
         # starts. Those writes reach us before the replay, so they must not
         # replace the saved targets that the replay is about to restore.
         self.persist_writes_before_replay = persist_writes_before_replay
-        self.replay_pending = False
+        # Armed before any client can write. A streaming client sends its control
+        # reset within microseconds of opening the device, while the service sees
+        # the stream on its next poll. Arming at capture start loses that race.
+        self.replay_pending = True
+        self.hold_reported = False
 
     def begin_capture(self):
         """Hold saved targets until the replay of the capture start that follows."""
         with self.lock:
             self.replay_pending = True
+            self.hold_reported = False
 
     def attach(self, camera, preset, endpoint):
         with self.lock:
@@ -46,7 +51,10 @@ class Hardware:
 
     def detach(self):
         with self.lock:
-            self.replay_pending = False
+            # Stay armed: a client that opens the camera after a reattach sends
+            # its reset before the first replay can run.
+            self.replay_pending = True
+            self.hold_reported = False
             camera, self.camera = self.camera, None
             if camera is not None:
                 camera.close()
@@ -79,6 +87,11 @@ class Hardware:
                     if self.replay_pending and not self.persist_writes_before_replay:
                         # Report success so the client keeps its working state for
                         # this stream. The replay decides the saved targets.
+                        if not self.hold_reported:
+                            self.hold_reported = True
+                            logging.info(
+                                'Holding saved targets; control %#x write is not saved before the replay',
+                                request.id)
                         return 0, value, control.flags
                     try:
                         self.memory.remember(control, value)
@@ -215,6 +228,8 @@ def _serve(config, stop):
                     next_enforce = now + config.enforce_seconds
                 elif not readers and pipeline.active:
                     pipeline.stop()
+                    # Re-arm before the next client can send its capture start reset.
+                    hardware.begin_capture()
                     logging.info('Last reader stopped; physical capture stopped')
                 try:
                     pipeline.check()

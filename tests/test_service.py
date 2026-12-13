@@ -24,6 +24,7 @@ class HardwareTests(unittest.TestCase):
         return self.hardware.request(SimpleNamespace(operation=operation, id=1, value=value))
 
     def test_successful_write_is_remembered(self):
+        self.hardware.initialize_capture()
         self.assertEqual(self.request(), (0, 60, 0))
         self.assertEqual(self.memory.values, {1: 60})
 
@@ -38,6 +39,7 @@ class HardwareTests(unittest.TestCase):
 
     def test_disk_failure_is_reported_and_old_value_restored(self):
         self.memory.remember(control(), 42)
+        self.hardware.initialize_capture()
         with patch.object(self.memory, '_write', side_effect=OSError('disk full')):
             with self.assertLogs(level='ERROR'):
                 self.assertEqual(self.request()[0], -errno.EIO)
@@ -50,6 +52,16 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual(self.hardware.camera.values[1], 60)
         self.assertEqual(self.memory.values, {})
         self.assertFalse(self.memory.path.exists())
+
+    def test_reset_that_arrives_before_the_capture_start_is_not_persisted(self):
+        # The client writes the reset before the service sees the stream, so the
+        # window must already be armed when the hardware is attached.
+        with self.assertLogs(level='INFO') as logs:
+            self.assertEqual(self.request(value=60), (0, 60, 0))
+            self.assertEqual(self.request(value=70), (0, 70, 0))
+        self.assertEqual(self.memory.values, {})
+        self.assertFalse(self.memory.path.exists())
+        self.assertEqual(len(logs.records), 1)
 
     def test_write_after_replay_is_persisted(self):
         self.hardware.begin_capture()
@@ -65,12 +77,15 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual(self.request(value=70), (0, 70, 0))
         self.assertEqual(self.memory.values, {1: 60})
 
-    def test_detach_reopens_persistence(self):
-        self.hardware.begin_capture()
+    def test_detach_keeps_the_window_armed_until_the_next_replay(self):
+        self.hardware.initialize_capture()
         self.hardware.detach()
         self.hardware.camera = FakeCamera({1: control()}, {1: 50})
         self.assertEqual(self.request(value=60), (0, 60, 0))
-        self.assertEqual(self.memory.values, {1: 60})
+        self.assertEqual(self.memory.values, {})
+        self.hardware.initialize_capture()
+        self.assertEqual(self.request(value=70), (0, 70, 0))
+        self.assertEqual(self.memory.values, {1: 70})
 
     def test_switch_keeps_writes_that_arrive_before_replay(self):
         self.hardware = Hardware(self.memory, persist_writes_before_replay=True)
@@ -87,6 +102,7 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual(self.request(operation=99)[0], -errno.EINVAL)
 
     def test_first_write_persistence_failure_restores_previous_hardware(self):
+        self.hardware.initialize_capture()
         with patch.object(self.memory, '_write', side_effect=OSError('disk full')):
             with self.assertLogs(level='ERROR'):
                 self.assertEqual(self.request()[0], -errno.EIO)
@@ -95,6 +111,7 @@ class HardwareTests(unittest.TestCase):
 
     def test_committed_but_not_durable_error_does_not_revert_hardware(self):
         self.memory.remember(control(), 42)
+        self.hardware.initialize_capture()
         with patch('camera_broker.memory.os.fsync', side_effect=[None, OSError(5, 'I/O error')]):
             with self.assertLogs(level='ERROR'):
                 self.assertEqual(self.request(value=80)[0], -errno.EIO)

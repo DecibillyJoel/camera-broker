@@ -138,7 +138,7 @@ class PackagingPolicyTests(unittest.TestCase):
             source += path.read_text()
         included = set(re.findall(r'#include\s+"(broker_[^"]+\.h)"', source))
         self.assertTrue(included.issubset(headers), included - headers)
-        self.assertIn('#define CB_ABI_VERSION 3', (root / 'include/camera_broker.h').read_text())
+        self.assertIn('#define CB_ABI_VERSION 4', (root / 'include/camera_broker.h').read_text())
         pkgver = re.search(r'^pkgver=(\S+)$', pkgbuild, re.M).group(1)
         self.assertRegex(pkgbuild, r'(?m)^pkgrel=\d+$')
         self.assertIn(f'PACKAGE_VERSION="{pkgver}"', (self.directory / 'dkms.conf').read_text())

@@ -153,20 +153,37 @@ static long video_ioctl2(struct file *file, unsigned int cmd, unsigned long arg)
     assert(file->capture.q_lock == expect_lock);
     return -17;
 }
+/* Model the writer publication; the real lock is a file-scope mutex. */
+static int cb_writer_lock;
+static struct cb_capture *cb_writer;
+static int cb_begin_write(struct file *file)
+{
+    if (mutex_lock_interruptible(&cb_writer_lock)) return -ERESTARTSYS;
+    cb_writer = cb_capture_file(file);
+    return 0;
+}
+static void cb_end_write(void) { cb_writer = NULL; mutex_unlock(&cb_writer_lock); }
 '''
+dispatch += '#define CB_IOCTL_UNLOCKED 0\n#define CB_IOCTL_QUEUE 1\n#define CB_IOCTL_WRITER 2\n'
 dispatch += function(video, 'cb_capture_ioctl')
 dispatch += function(video, 'cb_video_ioctl')
 dispatch += r'''
-static void check(unsigned int wire, unsigned int native, bool capture)
+/* kind 0 takes no lock, 1 takes the queue lock, 2 takes the writer lock. */
+static void check_kind(unsigned int wire, unsigned int native, int kind)
 {
     struct file f = {0};
     original = wire; translated = native; translations = 0;
-    expect_lock = capture; interrupted = false;
+    expect_lock = kind == 1; interrupted = false;
     assert(cb_video_ioctl(&f, wire, 123) == -17);
-    assert(f.capture.q_lock == 0 && translations == 1);
+    assert(f.capture.q_lock == 0 && cb_writer_lock == 0 && translations == 1);
+    assert(cb_writer == NULL);
     interrupted = true;
-    assert(cb_video_ioctl(&f, wire, 123) == (capture ? -ERESTARTSYS : -17));
-    assert(f.capture.q_lock == 0);
+    assert(cb_video_ioctl(&f, wire, 123) == (kind ? -ERESTARTSYS : -17));
+    assert(f.capture.q_lock == 0 && cb_writer_lock == 0);
+}
+static void check(unsigned int wire, unsigned int native, bool capture)
+{
+    check_kind(wire, native, capture ? 1 : 0);
 }
 int main(void)
 {
@@ -185,6 +202,11 @@ int main(void)
     for (unsigned i = 0; i < sizeof(buffers)/sizeof(buffers[0]); i++)
         for (unsigned j = 0; j < sizeof(compat_sizes)/sizeof(compat_sizes[0]); j++)
             check(_IOC(_IOC_DIR(buffers[i]), 'V', _IOC_NR(buffers[i]), compat_sizes[j]), buffers[i], true);
+    check_kind(VIDIOC_S_CTRL, VIDIOC_S_CTRL, 2);
+    check_kind(VIDIOC_S_EXT_CTRLS, VIDIOC_S_EXT_CTRLS, 2);
+    for (unsigned i = 0; i < sizeof(compat_sizes)/sizeof(compat_sizes[0]); i++)
+        check_kind(_IOC(_IOC_DIR(VIDIOC_S_EXT_CTRLS), 'V', _IOC_NR(VIDIOC_S_EXT_CTRLS), 200),
+                   VIDIOC_S_EXT_CTRLS, 2);
     check(VIDIOC_G_CTRL, VIDIOC_G_CTRL, false);
     check(VIDIOC_DQEVENT, VIDIOC_DQEVENT, false);
     check(_IO('V', BASE_VIDIOC_PRIVATE), _IO('V', BASE_VIDIOC_PRIVATE), false);

@@ -10,27 +10,20 @@ import time
 
 from .memory import DurabilityError, MANUAL_MODES, SettingsMemory, SKIP_FLAGS, valid_value
 
+# include/camera_broker.h: the writer has not streamed, so its write is the
+# default reset that a capture client sends before its first frame.
+WRITER_ARMED = 1
+
 
 class Hardware:
     def __init__(self, memory, persist_writes_before_replay=False):
         self.memory = memory
         self.lock = threading.RLock()
         self.camera = None
-        # A capture client resets every control to its default before the stream
-        # starts. Those writes reach us before the replay, so they must not
-        # replace the saved targets that the replay is about to restore.
+        # A capture client resets every control to its default before its first
+        # frame. The driver marks such a write, so the saved targets survive.
         self.persist_writes_before_replay = persist_writes_before_replay
-        # Armed before any client can write. A streaming client sends its control
-        # reset within microseconds of opening the device, while the service sees
-        # the stream on its next poll. Arming at capture start loses that race.
-        self.replay_pending = True
         self.hold_reported = False
-
-    def begin_capture(self):
-        """Hold saved targets until the replay of the capture start that follows."""
-        with self.lock:
-            self.replay_pending = True
-            self.hold_reported = False
 
     def attach(self, camera, preset, endpoint):
         with self.lock:
@@ -51,10 +44,6 @@ class Hardware:
 
     def detach(self):
         with self.lock:
-            # Stay armed: a client that opens the camera after a reattach sends
-            # its reset before the first replay can run.
-            self.replay_pending = True
-            self.hold_reported = False
             camera, self.camera = self.camera, None
             if camera is not None:
                 camera.close()
@@ -81,18 +70,20 @@ class Hardware:
                         auto, manual = MANUAL_MODES[request.id]
                         if self.camera.get(auto) != manual:
                             return -errno.EBUSY, 0, control.flags
-                    previous = self.camera.get(request.id)
-                    value = self.camera.set(request.id, request.value)
-                    control = self.camera.descriptor(request.id)
-                    if self.replay_pending and not self.persist_writes_before_replay:
-                        # Report success so the client keeps its working state for
-                        # this stream. The replay decides the saved targets.
+                    if (WRITER_ARMED & getattr(request, 'flags', 0)
+                            and not self.persist_writes_before_replay):
+                        # A client that has not streamed yet is resetting every
+                        # control before its first frame. Drop the write and keep
+                        # both the hardware and the saved targets as they are.
                         if not self.hold_reported:
                             self.hold_reported = True
                             logging.info(
-                                'Holding saved targets; control %#x write is not saved before the replay',
-                                request.id)
-                        return 0, value, control.flags
+                                'Dropped capture-start reset of control %#x from client %d',
+                                request.id, getattr(request, 'client', 0))
+                        return 0, self.camera.get(request.id), control.flags
+                    previous = self.camera.get(request.id)
+                    value = self.camera.set(request.id, request.value)
+                    control = self.camera.descriptor(request.id)
                     try:
                         self.memory.remember(control, value)
                     except DurabilityError:
@@ -134,7 +125,7 @@ class Hardware:
             if failures:
                 details = '; '.join(f'{cid:#x}: {message}' for cid, message in failures)
                 raise RuntimeError(f'Capture settings replay failed; frames withheld: {details}')
-            self.replay_pending = False
+            self.hold_reported = False
 
 
 class RequestWorker(threading.Thread):
@@ -212,7 +203,6 @@ def _serve(config, stop):
                 readers = len(clients)
                 if readers and not pipeline.active and now >= retry_stream:
                     logging.info('Starting physical capture for %d streaming reader(s)', readers)
-                    hardware.begin_capture()
                     try:
                         pipeline.start(hardware.initialize_capture)
                     except RuntimeError as error:
@@ -228,8 +218,6 @@ def _serve(config, stop):
                     next_enforce = now + config.enforce_seconds
                 elif not readers and pipeline.active:
                     pipeline.stop()
-                    # Re-arm before the next client can send its capture start reset.
-                    hardware.begin_capture()
                     logging.info('Last reader stopped; physical capture stopped')
                 try:
                     pipeline.check()

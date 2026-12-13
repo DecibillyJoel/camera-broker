@@ -57,7 +57,7 @@ static struct cb_request next(int service)
 	struct cb_request r;
 	assert(poll(&p, 1, 2000) == 1 && (p.revents & POLLIN));
 	assert(ioctl(service, CB_IOC_NEXT, &r) == 0);
-	assert(r.sequence && r.id == V4L2_CID_BRIGHTNESS && !r.reserved);
+	assert(r.sequence && r.id == V4L2_CID_BRIGHTNESS);
 	return r;
 }
 

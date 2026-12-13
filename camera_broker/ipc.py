@@ -1,4 +1,4 @@
-"""Owner-side bindings for include/camera_broker.h ABI version 3."""
+"""Owner-side bindings for include/camera_broker.h ABI version 4."""
 
 import ctypes as C
 from dataclasses import dataclass
@@ -9,7 +9,7 @@ import os
 from .v4l2 import BOOLEAN, INTEGER, MENU, Control, _integer, _ioc, _ioctl
 
 
-CB_ABI_VERSION = 3
+CB_ABI_VERSION = 4
 CB_FRAME_WIDTH = 2560
 CB_FRAME_HEIGHT = 1440
 CB_FRAME_FPS = 30
@@ -19,6 +19,7 @@ CB_MAX_MENU = 32
 CB_NAME_SIZE = 32
 CB_OP_GET = 1
 CB_OP_SET = 2
+CB_REQ_WRITER_ARMED = 1
 CB_MAX_CLIENTS = 16
 CB_MIN_WIDTH = 160
 CB_MIN_HEIGHT = 120
@@ -87,7 +88,8 @@ class _Control(C.Structure):
 class _Request(C.Structure):
     _fields_ = [
         ("sequence", C.c_uint64), ("operation", C.c_uint32),
-        ("id", C.c_uint32), ("value", C.c_int32), ("reserved", C.c_uint32),
+        ("id", C.c_uint32), ("value", C.c_int32),
+        ("client", C.c_uint32), ("flags", C.c_uint32),
     ]
 
 
@@ -113,6 +115,8 @@ class Request:
     operation: int
     id: int
     value: int
+    client: int = 0
+    flags: int = 0
 
 
 def _name(value):
@@ -195,7 +199,8 @@ class BrokerEndpoint:
             if error.errno == errno.EAGAIN:
                 return None
             raise
-        return Request(request.sequence, request.operation, request.id, request.value)
+        return Request(request.sequence, request.operation, request.id, request.value,
+                       request.client, request.flags)
 
     def reply(self, request: Request, status: int, value=0, flags=0):
         status = _integer(status, 32, True)

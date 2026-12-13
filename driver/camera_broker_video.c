@@ -59,7 +59,7 @@ struct cb_capture {
 	struct cb_client published;
 	u64 id, generation, last_timestamp, deadline;
 	u32 sequence;
-	bool active;
+	bool active, streamed;
 };
 
 static struct cb_capture *cb_capture_file(struct file *file)
@@ -165,6 +165,7 @@ static int cb_start_streaming(struct vb2_queue *q, unsigned int count)
 		.sizeimage = c->format.sizeimage,
 	};
 	c->active = true;
+	c->streamed = true;
 	mutex_unlock(&cb_registry_lock);
 	mutex_unlock(&c->publish_lock);
 	return 0;
@@ -617,9 +618,14 @@ static int cb_video_release(struct file *file)
 	return 0;
 }
 
-/* No vdev->lock or vdev->queue: both are per-file. Serialize only capture
- * ioctls here; the shared control handler provides its own serialization. */
-static bool cb_capture_ioctl(unsigned int cmd)
+/* No vdev->lock or vdev->queue: both are per-file. Classify each command by the
+ * lock its handler needs. Control writes publish the writing opener, because the
+ * framework control op has no file and vidioc_s_ctrl no longer exists in newer
+ * kernels. The shared control handler provides its own serialization. */
+#define CB_IOCTL_UNLOCKED 0
+#define CB_IOCTL_QUEUE 1
+#define CB_IOCTL_WRITER 2
+static int cb_capture_ioctl(unsigned int cmd)
 {
 	/* Compat/time32 commands have different sizes. Match the core's translated
 	 * command for locking, but leave user argument translation to video_ioctl2. */
@@ -628,18 +634,28 @@ static bool cb_capture_ioctl(unsigned int cmd)
 	case VIDIOC_G_PARM: case VIDIOC_S_PARM:
 	case VIDIOC_REQBUFS: case VIDIOC_QUERYBUF: case VIDIOC_PREPARE_BUF:
 	case VIDIOC_QBUF: case VIDIOC_DQBUF: case VIDIOC_STREAMON: case VIDIOC_STREAMOFF:
-		return true;
+		return CB_IOCTL_QUEUE;
+	case VIDIOC_S_CTRL: case VIDIOC_S_EXT_CTRLS:
+		return CB_IOCTL_WRITER;
 	default:
-		return false;
+		return CB_IOCTL_UNLOCKED;
 	}
 }
 
 static long cb_video_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
 	struct cb_capture *c = cb_capture_file(file);
-	long ret;
+	long ret = cb_capture_ioctl(cmd);
 
-	if (!cb_capture_ioctl(cmd))
+	if (ret == CB_IOCTL_WRITER) {
+		ret = cb_begin_write(file);
+		if (ret)
+			return ret;
+		ret = video_ioctl2(file, cmd, arg);
+		cb_end_write();
+		return ret;
+	}
+	if (ret == CB_IOCTL_UNLOCKED)
 		return video_ioctl2(file, cmd, arg);
 	if (mutex_lock_interruptible(&c->q_lock))
 		return -ERESTARTSYS;

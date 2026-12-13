@@ -98,15 +98,18 @@ class EndpointTests(unittest.TestCase):
     def test_next_preserves_entire_request(self):
         def ioctl(fd, command, buffer, mutate):
             self.assertEqual(command, ipc.CB_IOC_NEXT)
-            self.assertEqual(bytes(buffer), bytes(24))
+            self.assertEqual(bytes(buffer), bytes(32))
             request = ipc._Request.from_buffer(buffer)
             request.sequence = (1 << 63) + 123
             request.operation = ipc.CB_OP_SET
             request.id = 0x00980900
             request.value = -64
+            request.client = 7
+            request.flags = ipc.CB_REQ_WRITER_ARMED
 
         self.ioctl.side_effect = ioctl
-        self.assertEqual(self.endpoint.next_request(), ipc.Request((1 << 63) + 123, 2, 0x00980900, -64))
+        self.assertEqual(self.endpoint.next_request(),
+                         ipc.Request((1 << 63) + 123, 2, 0x00980900, -64, 7, ipc.CB_REQ_WRITER_ARMED))
 
     def test_bool_registration_fields_and_menu_indexes_rejected(self):
         for field in ("id", "type", "minimum", "maximum", "step", "default", "flags"):
@@ -308,6 +311,7 @@ class ABITests(unittest.TestCase):
         }
         constants = {name: getattr(ipc, name) for name in (
             "CB_ABI_VERSION", "CB_MAX_MENU", "CB_NAME_SIZE", "CB_OP_GET", "CB_OP_SET",
+            "CB_REQ_WRITER_ARMED",
             "CB_FRAME_WIDTH", "CB_FRAME_HEIGHT", "CB_FRAME_FPS", "CB_FRAME_STRIDE", "CB_FRAME_BYTES",
             "CB_IOC_VERSION", "CB_IOC_REGISTER", "CB_IOC_NEXT", "CB_IOC_REPLY", "CB_IOC_READERS",
             "CB_IOC_CLIENTS", "CB_IOC_SUBMIT", "CB_MAX_CLIENTS", "CB_MIN_WIDTH", "CB_MIN_HEIGHT")}
@@ -340,10 +344,10 @@ class ABITests(unittest.TestCase):
             self.assertEqual(ran.returncode, 0, ran.stderr[:4000])
         actual = {key: int(value) for key, value in (line.split("=") for line in ran.stdout.splitlines())}
         self.assertEqual(actual, expected)
-        self.assertEqual((C.sizeof(ipc._Control), C.sizeof(ipc._Request), C.sizeof(ipc._Reply)), (1088, 24, 24))
+        self.assertEqual((C.sizeof(ipc._Control), C.sizeof(ipc._Request), C.sizeof(ipc._Reply)), (1088, 32, 24))
         self.assertEqual((ipc.CB_ABI_VERSION, ipc.CB_FRAME_WIDTH, ipc.CB_FRAME_HEIGHT,
                           ipc.CB_FRAME_FPS, ipc.CB_FRAME_STRIDE, ipc.CB_FRAME_BYTES),
-                         (3, 2560, 1440, 30, 5120, 7372800))
+                         (4, 2560, 1440, 30, 5120, 7372800))
 
 
 if __name__ == "__main__":

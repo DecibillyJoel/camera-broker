@@ -5,7 +5,7 @@
 #include <linux/ioctl.h>
 #include <linux/types.h>
 
-#define CB_ABI_VERSION 3
+#define CB_ABI_VERSION 4
 #define CB_FRAME_WIDTH 2560
 #define CB_FRAME_HEIGHT 1440
 #define CB_FRAME_FPS 30
@@ -62,7 +62,7 @@ struct cb_frame {
 	__u32 reserved;
 };
 
-/* ABI v3: ioctl SUBMIT targets independent vb2 client queues. write() is not a
+/* ABI v4: ioctl SUBMIT targets independent vb2 client queues. write() is not a
  * frame transport. YUYV is packed, width*2 stride, BT.709 limited, square pixels.
  * MJPG is one JPEG per buffer; bytesused is variable and bounded by sizeimage.
  * Poll readable refers only to control requests; frame submission must not take
@@ -86,13 +86,21 @@ struct cb_control {
 	char menus[CB_MAX_MENU][CB_NAME_SIZE];
 };
 
+/* client identifies the open capture file that requested a SET, and is zero for
+ * a GET or an internal write. CB_REQ_WRITER_ARMED means that writer has not
+ * streamed yet: a capture application resets every control to its default before
+ * its first frame, so such a write is a reset and not a user choice.
+ */
 struct cb_request {
 	__u64 sequence;
 	__u32 operation;
 	__u32 id;
 	__s32 value;
-	__u32 reserved;
+	__u32 client;
+	__u32 flags;
 };
+
+#define CB_REQ_WRITER_ARMED 0x1
 
 struct cb_reply {
 	__u64 sequence;

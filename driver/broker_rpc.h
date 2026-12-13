@@ -24,6 +24,43 @@ static u64 cb_sequence;
 static struct cb_request cb_request;
 static struct cb_reply cb_reply;
 
+/* A control write carries the writing opener. The framework control op has no
+ * file, so the capture ioctl layer publishes the writer before the framework
+ * call. writer_lock makes the publication atomic with the RPC that reads it.
+ * Lock order: writer_lock -> V4L2 handler mutex -> cb_state_lock. The writer's
+ * open file pins the capture structure for as long as the pointer is published.
+ */
+static DEFINE_MUTEX(cb_writer_lock);
+static struct cb_capture *cb_writer;
+
+static u32 cb_writer_client(void)
+{
+	return cb_writer ? (u32)cb_writer->id : 0;
+}
+
+static u32 cb_writer_flags(u32 operation)
+{
+	if (operation != CB_OP_SET)
+		return 0;
+	/* Until its first stream a client only resets every control to default. */
+	return cb_writer && !READ_ONCE(cb_writer->streamed) ?
+	       CB_REQ_WRITER_ARMED : 0;
+}
+
+static int cb_begin_write(struct file *file)
+{
+	if (mutex_lock_interruptible(&cb_writer_lock))
+		return -ERESTARTSYS;
+	cb_writer = cb_capture_file(file);
+	return 0;
+}
+
+static void cb_end_write(void)
+{
+	cb_writer = NULL;
+	mutex_unlock(&cb_writer_lock);
+}
+
 struct cb_descriptor {
 	struct list_head list;
 	struct cb_control metadata;
@@ -60,6 +97,7 @@ static int cb_rpc(struct v4l2_ctrl *ctrl, u32 operation)
 	cb_request = (struct cb_request) {
 		.sequence = cb_sequence, .operation = operation,
 		.id = ctrl->id, .value = operation == CB_OP_SET ? ctrl->val : 0,
+		.client = cb_writer_client(), .flags = cb_writer_flags(operation),
 	};
 	cb_pending = true;
 	cb_delivered = false;

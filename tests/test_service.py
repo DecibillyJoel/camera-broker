@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from camera_broker.memory import SettingsMemory
-from camera_broker.service import Hardware, run
+from camera_broker.service import Hardware, WRITER_ARMED, run
 from test_memory import FakeCamera, control
 
 
@@ -20,8 +20,9 @@ class HardwareTests(unittest.TestCase):
         self.hardware = Hardware(self.memory)
         self.hardware.camera = FakeCamera({1: control()}, {1: 50})
 
-    def request(self, operation=2, value=60):
-        return self.hardware.request(SimpleNamespace(operation=operation, id=1, value=value))
+    def request(self, operation=2, value=60, flags=0, client=0):
+        return self.hardware.request(
+            SimpleNamespace(operation=operation, id=1, value=value, flags=flags, client=client))
 
     def test_successful_write_is_remembered(self):
         self.hardware.initialize_capture()
@@ -46,52 +47,41 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual(self.hardware.camera.values[1], 42)
         self.assertEqual(self.memory.values[1], 42)
 
-    def test_capture_reset_before_replay_is_not_persisted(self):
-        self.hardware.begin_capture()
-        self.assertEqual(self.request(value=60), (0, 60, 0))
-        self.assertEqual(self.hardware.camera.values[1], 60)
+    def test_armed_client_reset_is_dropped_and_never_saved(self):
+        with self.assertLogs(level='INFO') as logs:
+            self.assertEqual(self.request(value=60, flags=WRITER_ARMED, client=3), (0, 50, 0))
+        self.assertEqual(self.hardware.camera.values[1], 50)
         self.assertEqual(self.memory.values, {})
         self.assertFalse(self.memory.path.exists())
+        message = logs.records[0].getMessage()
+        self.assertIn('Dropped capture-start reset', message)
+        self.assertIn('client 3', message)
 
-    def test_reset_that_arrives_before_the_capture_start_is_not_persisted(self):
-        # The client writes the reset before the service sees the stream, so the
-        # window must already be armed when the hardware is attached.
+    def test_every_reset_write_of_one_capture_start_is_dropped(self):
         with self.assertLogs(level='INFO') as logs:
-            self.assertEqual(self.request(value=60), (0, 60, 0))
-            self.assertEqual(self.request(value=70), (0, 70, 0))
+            self.assertEqual(self.request(value=60, flags=WRITER_ARMED), (0, 50, 0))
+            self.assertEqual(self.request(value=70, flags=WRITER_ARMED), (0, 50, 0))
+        self.assertEqual(self.hardware.camera.values[1], 50)
         self.assertEqual(self.memory.values, {})
         self.assertFalse(self.memory.path.exists())
         self.assertEqual(len(logs.records), 1)
 
-    def test_write_after_replay_is_persisted(self):
-        self.hardware.begin_capture()
-        self.hardware.initialize_capture()
+    def test_streaming_client_write_is_applied_and_saved(self):
         self.assertEqual(self.request(value=60), (0, 60, 0))
+        self.assertEqual(self.hardware.camera.values[1], 60)
         self.assertEqual(self.memory.values, {1: 60})
 
-    def test_each_capture_reopens_the_window(self):
-        self.hardware.begin_capture()
-        self.hardware.initialize_capture()
-        self.assertEqual(self.request(value=60), (0, 60, 0))
-        self.hardware.begin_capture()
-        self.assertEqual(self.request(value=70), (0, 70, 0))
-        self.assertEqual(self.memory.values, {1: 60})
+    def test_the_drop_is_reported_once_per_capture_start(self):
+        with self.assertLogs(level='INFO') as logs:
+            self.request(value=60, flags=WRITER_ARMED)
+            self.hardware.initialize_capture()
+            self.request(value=70, flags=WRITER_ARMED)
+        self.assertEqual(len(logs.records), 2)
 
-    def test_detach_keeps_the_window_armed_until_the_next_replay(self):
-        self.hardware.initialize_capture()
-        self.hardware.detach()
-        self.hardware.camera = FakeCamera({1: control()}, {1: 50})
-        self.assertEqual(self.request(value=60), (0, 60, 0))
-        self.assertEqual(self.memory.values, {})
-        self.hardware.initialize_capture()
-        self.assertEqual(self.request(value=70), (0, 70, 0))
-        self.assertEqual(self.memory.values, {1: 70})
-
-    def test_switch_keeps_writes_that_arrive_before_replay(self):
+    def test_switch_accepts_writes_from_an_armed_client(self):
         self.hardware = Hardware(self.memory, persist_writes_before_replay=True)
         self.hardware.camera = FakeCamera({1: control()}, {1: 50})
-        self.hardware.begin_capture()
-        self.assertEqual(self.request(value=60), (0, 60, 0))
+        self.assertEqual(self.request(value=60, flags=WRITER_ARMED), (0, 60, 0))
         self.assertEqual(self.memory.values, {1: 60})
 
     def test_disconnected_camera_returns_enodev(self):

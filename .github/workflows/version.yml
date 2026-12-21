@@ -80,6 +80,9 @@ jobs:
         with:
           node-version: ${{ steps.config.outputs.nodeVersion }}
 
+      - name: Enable Corepack
+        run: corepack enable
+
       - name: Install repo-ops
         working-directory: .repo-ops
         run: npm ci

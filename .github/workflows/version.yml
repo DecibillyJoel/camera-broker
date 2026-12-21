@@ -56,6 +56,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          path: repo
 
       - name: Check out repo-ops
         uses: actions/checkout@v4
@@ -66,8 +67,9 @@ jobs:
 
       - name: Read config
         id: config
+        working-directory: repo
         run: |
-          config=$(node .repo-ops/scripts/config.mjs)
+          config=$(node ../.repo-ops/scripts/config.mjs)
           nodeVersion=$(jq -r '.build.nodeVersion' <<<"$config")
           packageWorkflow=$(jq -r '.release.packageWorkflow' <<<"$config")
           echo "nodeVersion=${nodeVersion}" >> "$GITHUB_OUTPUT"
@@ -90,6 +92,7 @@ jobs:
           PRERELEASE: ${{ inputs.prerelease }}
           PRERELEASE_LABEL: ${{ inputs.prereleaseLabel }}
           VERSION: ${{ inputs.version }}
+        working-directory: repo
         run: |
           args=(--bump "$BUMP")
           if [ "$PRERELEASE" = "true" ]; then
@@ -101,7 +104,7 @@ jobs:
           if [ -n "$VERSION" ]; then
             args+=(--version "$VERSION")
           fi
-          plan=$(node .repo-ops/scripts/version-plan.mjs "${args[@]}")
+          plan=$(node ../.repo-ops/scripts/version-plan.mjs "${args[@]}")
           echo "version=$(jq -r '.version' <<<"$plan")" >> "$GITHUB_OUTPUT"
           echo "tag=$(jq -r '.tag' <<<"$plan")" >> "$GITHUB_OUTPUT"
 
@@ -109,32 +112,36 @@ jobs:
         if: inputs.mode == 'bump'
         env:
           VERSION: ${{ steps.plan.outputs.version }}
-        run: node .repo-ops/scripts/write-version.mjs "$VERSION"
+        working-directory: repo
+        run: node ../.repo-ops/scripts/write-version.mjs "$VERSION"
 
       - name: Verify version files
         if: inputs.mode == 'bump'
         env:
           VERSION: ${{ steps.plan.outputs.version }}
-        run: node .repo-ops/scripts/verify-version.mjs "$VERSION"
+        working-directory: repo
+        run: node ../.repo-ops/scripts/verify-version.mjs "$VERSION"
 
       - name: Commit version and create tag
         if: inputs.mode == 'bump'
         env:
           VERSION: ${{ steps.plan.outputs.version }}
           TAG: ${{ steps.plan.outputs.tag }}
-        run: node .repo-ops/scripts/version-git.mjs "$TAG" --version "$VERSION"
+        working-directory: repo
+        run: node ../.repo-ops/scripts/version-git.mjs "$TAG" --version "$VERSION"
 
       - name: Check catch-up state
         id: catchup
         if: inputs.mode == 'catch-up'
         env:
           VERSION: ${{ inputs.version }}
+        working-directory: repo
         run: |
           args=()
           if [ -n "$VERSION" ]; then
             args+=(--version "$VERSION")
           fi
-          state=$(node .repo-ops/scripts/catch-up-state.mjs "${args[@]}")
+          state=$(node ../.repo-ops/scripts/catch-up-state.mjs "${args[@]}")
           echo "version=$(jq -r '.version' <<<"$state")" >> "$GITHUB_OUTPUT"
           echo "tag=$(jq -r '.tag' <<<"$state")" >> "$GITHUB_OUTPUT"
           echo "actions=$(jq -r '.actions | join(",")' <<<"$state")" >> "$GITHUB_OUTPUT"
@@ -143,7 +150,8 @@ jobs:
         if: inputs.mode == 'catch-up' && contains(steps.catchup.outputs.actions, 'create-tag')
         env:
           TAG: ${{ steps.catchup.outputs.tag }}
-        run: node .repo-ops/scripts/create-tag.mjs "$TAG" --repair
+        working-directory: repo
+        run: node ../.repo-ops/scripts/create-tag.mjs "$TAG" --repair
 
       - name: Start package workflow
         if: steps.config.outputs.packageWorkflow != '' && (inputs.mode == 'bump' || contains(steps.catchup.outputs.actions, 'create-tag'))
@@ -154,11 +162,13 @@ jobs:
 
       - name: Build
         if: inputs.release && (inputs.mode == 'bump' || contains(steps.catchup.outputs.actions, 'create-release'))
-        run: node .repo-ops/scripts/build.mjs
+        working-directory: repo
+        run: node ../.repo-ops/scripts/build.mjs
 
       - name: Create GitHub release
         if: inputs.release && (inputs.mode == 'bump' || contains(steps.catchup.outputs.actions, 'create-release'))
         env:
           VERSION: ${{ steps.plan.outputs.version || steps.catchup.outputs.version }}
           TAG: ${{ steps.plan.outputs.tag || steps.catchup.outputs.tag }}
-        run: node .repo-ops/scripts/create-release.mjs "$TAG" --version "$VERSION"
+        working-directory: repo
+        run: node ../.repo-ops/scripts/create-release.mjs "$TAG" --version "$VERSION"

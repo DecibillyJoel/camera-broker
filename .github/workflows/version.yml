@@ -1,0 +1,164 @@
+name: Version
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Choose bump to calculate a new version. Choose catch-up to repair a tag or release.
+        type: choice
+        options:
+          - bump
+          - catch-up
+        default: bump
+      bump:
+        description: Choose the bump type. The default selects fork for fork repos and patch for semver repos.
+        type: choice
+        options:
+          - default
+          - patch
+          - minor
+          - major
+          - fork
+          - explicit
+        default: default
+      prerelease:
+        description: Mark the version as a prerelease.
+        type: boolean
+        default: false
+      prereleaseLabel:
+        description: Set the prerelease label. An empty value uses the config value, then rc.
+        type: string
+        default: ""
+      version:
+        description: Set an explicit version. Required for explicit bump or catch-up with no version fields.
+        type: string
+        default: ""
+      release:
+        description: Build assets and create a GitHub release after the tag.
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: repo-ops-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check out repo-ops
+        uses: actions/checkout@v4
+        with:
+          repository: DecibillyJoel/repo-ops
+          ref: v1
+          path: .repo-ops
+
+      - name: Read config
+        id: config
+        run: |
+          config=$(node .repo-ops/scripts/config.mjs)
+          nodeVersion=$(jq -r '.build.nodeVersion' <<<"$config")
+          packageWorkflow=$(jq -r '.release.packageWorkflow' <<<"$config")
+          echo "nodeVersion=${nodeVersion}" >> "$GITHUB_OUTPUT"
+          echo "packageWorkflow=${packageWorkflow}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.config.outputs.nodeVersion }}
+
+      - name: Install repo-ops
+        working-directory: .repo-ops
+        run: npm ci
+
+      - name: Plan version
+        id: plan
+        if: inputs.mode == 'bump'
+        env:
+          BUMP: ${{ inputs.bump }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          PRERELEASE_LABEL: ${{ inputs.prereleaseLabel }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          args=(--bump "$BUMP")
+          if [ "$PRERELEASE" = "true" ]; then
+            args+=(--prerelease)
+          fi
+          if [ -n "$PRERELEASE_LABEL" ]; then
+            args+=(--prerelease-label "$PRERELEASE_LABEL")
+          fi
+          if [ -n "$VERSION" ]; then
+            args+=(--version "$VERSION")
+          fi
+          plan=$(node .repo-ops/scripts/version-plan.mjs "${args[@]}")
+          echo "version=$(jq -r '.version' <<<"$plan")" >> "$GITHUB_OUTPUT"
+          echo "tag=$(jq -r '.tag' <<<"$plan")" >> "$GITHUB_OUTPUT"
+
+      - name: Write version files
+        if: inputs.mode == 'bump'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: node .repo-ops/scripts/write-version.mjs "$VERSION"
+
+      - name: Verify version files
+        if: inputs.mode == 'bump'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: node .repo-ops/scripts/verify-version.mjs "$VERSION"
+
+      - name: Commit version and create tag
+        if: inputs.mode == 'bump'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: node .repo-ops/scripts/version-git.mjs "$TAG" --version "$VERSION"
+
+      - name: Check catch-up state
+        id: catchup
+        if: inputs.mode == 'catch-up'
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          args=()
+          if [ -n "$VERSION" ]; then
+            args+=(--version "$VERSION")
+          fi
+          state=$(node .repo-ops/scripts/catch-up-state.mjs "${args[@]}")
+          echo "version=$(jq -r '.version' <<<"$state")" >> "$GITHUB_OUTPUT"
+          echo "tag=$(jq -r '.tag' <<<"$state")" >> "$GITHUB_OUTPUT"
+          echo "actions=$(jq -r '.actions | join(",")' <<<"$state")" >> "$GITHUB_OUTPUT"
+
+      - name: Create missing tag
+        if: inputs.mode == 'catch-up' && contains(steps.catchup.outputs.actions, 'create-tag')
+        env:
+          TAG: ${{ steps.catchup.outputs.tag }}
+        run: node .repo-ops/scripts/create-tag.mjs "$TAG" --repair
+
+      - name: Start package workflow
+        if: steps.config.outputs.packageWorkflow != '' && (inputs.mode == 'bump' || contains(steps.catchup.outputs.actions, 'create-tag'))
+        env:
+          PACKAGE_WORKFLOW: ${{ steps.config.outputs.packageWorkflow }}
+          TAG: ${{ steps.plan.outputs.tag || steps.catchup.outputs.tag }}
+        run: gh workflow run "$PACKAGE_WORKFLOW" -f "ref=${TAG}"
+
+      - name: Build
+        if: inputs.release && (inputs.mode == 'bump' || contains(steps.catchup.outputs.actions, 'create-release'))
+        run: node .repo-ops/scripts/build.mjs
+
+      - name: Create GitHub release
+        if: inputs.release && (inputs.mode == 'bump' || contains(steps.catchup.outputs.actions, 'create-release'))
+        env:
+          VERSION: ${{ steps.plan.outputs.version || steps.catchup.outputs.version }}
+          TAG: ${{ steps.plan.outputs.tag || steps.catchup.outputs.tag }}
+        run: node .repo-ops/scripts/create-release.mjs "$TAG" --version "$VERSION"

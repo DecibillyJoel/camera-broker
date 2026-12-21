@@ -1,0 +1,11 @@
+{
+  "tagFormat": "v{version}",
+  "version": {
+    "kind": "semver",
+    "fields": [{ "path": "packaging/PKGBUILD", "format": "pkgbuild", "field": "pkgver" }],
+    "lockfile": "none",
+    "prereleaseLabel": "rc"
+  },
+  "build": { "nodeVersion": "22", "install": "", "test": "", "build": "", "pack": "", "artifactPaths": [] },
+  "release": { "enabled": false, "assets": [], "packageWorkflow": "package.yml" }
+}

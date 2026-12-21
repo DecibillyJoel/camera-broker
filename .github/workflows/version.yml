@@ -161,6 +161,7 @@ jobs:
         env:
           PACKAGE_WORKFLOW: ${{ steps.config.outputs.packageWorkflow }}
           TAG: ${{ steps.plan.outputs.tag || steps.catchup.outputs.tag }}
+        working-directory: repo
         run: gh workflow run "$PACKAGE_WORKFLOW" -f "ref=${TAG}"
 
       - name: Build

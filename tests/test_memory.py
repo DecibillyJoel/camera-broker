@@ -48,6 +48,13 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(restored.values, {1: 62})
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
 
+    def test_restore_reverts_and_removes_controls(self):
+        self.memory.remember(control(1), 42)
+        self.memory.remember(control(2), 43)
+        self.memory.restore({1: 40, 2: None})
+        self.assertEqual(self.memory.values, {1: 40})
+        self.assertEqual(SettingsMemory(self.path, '/dev/test-camera').values, {1: 40})
+
     def test_failed_atomic_write_preserves_previous_memory(self):
         self.memory.remember(control(), 42)
         before = self.path.read_bytes()

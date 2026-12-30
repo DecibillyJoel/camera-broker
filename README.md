@@ -121,7 +121,7 @@ Edit `/etc/camera-broker/config.toml`:
 | `width`, `height` | Source resolution. | `2560`, `1440` |
 | `fps` | Requested source frame rate. | `30` |
 | `enforce_seconds` | How often the broker re-checks the camera state. | `2.0` |
-| `persist_writes_before_replay` | Keep control writes from a client that has not started a stream yet. The broker drops these writes by default, because a capture application resets every control to its default before its first frame. | `false` |
+| `persist_writes_before_replay` | Keep control writes from a client that has not started a stream yet. By default the broker rolls back these writes at the client's first stream start, because a capture application resets every control to its default before its first frame. | `false` |
 
 Restart the service after a change:
 
@@ -149,9 +149,11 @@ every application sees the new value. Changes you make on purpose are saved and
 replayed at the next capture start.
 
 A client is armed when it opens the device, and disarmed at its first stream
-start. The broker drops a control write from an armed client: the hardware and
-the saved settings keep their values. A reset from Chromium therefore cannot
-change the picture or leave the preset in another control panel. A write from a
+start. The broker applies and saves control writes from an armed client right
+away, so cameractrls and other control panels work without a stream, including
+writes to default values. When that client starts streaming, the broker rolls
+back its pre-stream writes and replays the saved settings. A reset from Chromium
+therefore cannot leave the preset in another control panel. A write from a
 client that already streams is applied and saved.
 
 Check the service:

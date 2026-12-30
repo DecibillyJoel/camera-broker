@@ -90,6 +90,23 @@ class SettingsMemory:
             raise
         self.values = updated
 
+    def restore(self, changes):
+        """Replace saved targets with prior values; None removes a control."""
+        updated = dict(self.values)
+        for control_id, value in changes.items():
+            if value is None:
+                updated.pop(control_id, None)
+            else:
+                updated[control_id] = value
+        if updated == self.values:
+            return
+        try:
+            self._write(updated)
+        except DurabilityError:
+            self.values = updated
+            raise
+        self.values = updated
+
     def seed_preset(self, preset_path, controls):
         if self.loaded:
             return

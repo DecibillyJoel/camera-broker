@@ -1,5 +1,6 @@
 """Physical access, synchronous control requests and persistence in one process."""
 
+from collections import OrderedDict
 import errno
 import logging
 from pathlib import Path
@@ -10,9 +11,11 @@ import time
 
 from .memory import DurabilityError, MANUAL_MODES, SettingsMemory, SKIP_FLAGS, valid_value
 
-# include/camera_broker.h: the writer has not streamed, so its write is the
-# default reset that a capture client sends before its first frame.
+# include/camera_broker.h: the writer has not streamed yet. A capture client
+# resets every control to its default before its first frame.
 WRITER_ARMED = 1
+# Bounded LRU of armed client ids with pending pre-stream writes.
+ARMED_WRITER_LIMIT = 1024
 
 
 class Hardware:
@@ -21,9 +24,10 @@ class Hardware:
         self.lock = threading.RLock()
         self.camera = None
         # A capture client resets every control to its default before its first
-        # frame. The driver marks such a write, so the saved targets survive.
+        # frame. The driver marks writes from such a client, so the broker keeps
+        # an undo record and rolls them back when that client starts streaming.
         self.persist_writes_before_replay = persist_writes_before_replay
-        self.hold_reported = False
+        self.armed_writes = OrderedDict()
 
     def attach(self, camera, preset, endpoint):
         with self.lock:
@@ -48,6 +52,68 @@ class Hardware:
             if camera is not None:
                 camera.close()
 
+    def _record_armed_write(self, request, control_id, prior, prior_hw, written):
+        """Keep the pre-write state of a client that has not streamed yet."""
+        if self.persist_writes_before_replay:
+            return
+        if not WRITER_ARMED & getattr(request, 'flags', 0):
+            return
+        client = getattr(request, 'client', 0)
+        if not client:
+            return
+        changes = self.armed_writes.get(client)
+        if changes is None:
+            changes = {}
+            self.armed_writes[client] = changes
+            if len(self.armed_writes) > ARMED_WRITER_LIMIT:
+                self.armed_writes.popitem(last=False)
+        else:
+            self.armed_writes.move_to_end(client)
+        if control_id in changes:
+            original, original_hw, _written = changes[control_id]
+            changes[control_id] = (original, original_hw, written)
+        else:
+            changes[control_id] = (prior, prior_hw, written)
+
+    def discard_capture_resets(self, client_ids):
+        """Roll back pre-stream writes from clients that now stream."""
+        with self.lock:
+            if self.camera is None:
+                return []
+            restored = {}
+            orphan_hw = {}
+            rolled_back = []
+            for client in client_ids:
+                changes = self.armed_writes.pop(client, None)
+                if not changes:
+                    continue
+                rolled_back.append(client)
+                for control_id, (prior, prior_hw, written) in changes.items():
+                    if (control_id in restored
+                            or self.memory.values.get(control_id) != written):
+                        continue
+                    restored[control_id] = prior
+                    if prior is None:
+                        orphan_hw[control_id] = prior_hw
+            if not restored:
+                return []
+            try:
+                self.memory.restore(restored)
+            except OSError:
+                logging.exception('Failed to persist rollback of pre-stream control writes')
+                for control_id, prior in restored.items():
+                    if prior is None:
+                        self.memory.values.pop(control_id, None)
+                    else:
+                        self.memory.values[control_id] = prior
+            for control_id, value in orphan_hw.items():
+                try:
+                    self.camera.set(control_id, value)
+                except OSError:
+                    logging.exception('Failed to restore hardware for control %#x', control_id)
+            logging.info('Rolled back %d pre-stream control write(s) from client %s',
+                         len(restored), ','.join(map(str, rolled_back)))
+            return self.memory.enforce(self.camera)
     def request(self, request):
         """Return negative errno on failure, never acknowledge a failed write.
 
@@ -70,18 +136,8 @@ class Hardware:
                         auto, manual = MANUAL_MODES[request.id]
                         if self.camera.get(auto) != manual:
                             return -errno.EBUSY, 0, control.flags
-                    if (WRITER_ARMED & getattr(request, 'flags', 0)
-                            and not self.persist_writes_before_replay):
-                        # A client that has not streamed yet is resetting every
-                        # control before its first frame. Drop the write and keep
-                        # both the hardware and the saved targets as they are.
-                        if not self.hold_reported:
-                            self.hold_reported = True
-                            logging.info(
-                                'Dropped capture-start reset of control %#x from client %d',
-                                request.id, getattr(request, 'client', 0))
-                        return 0, self.camera.get(request.id), control.flags
                     previous = self.camera.get(request.id)
+                    prior = self.memory.values.get(request.id)
                     value = self.camera.set(request.id, request.value)
                     control = self.camera.descriptor(request.id)
                     try:
@@ -89,6 +145,7 @@ class Hardware:
                     except DurabilityError:
                         # Rename already committed: new RAM, visible file and
                         # hardware agree, but reboot durability is not assured.
+                        self._record_armed_write(request, request.id, prior, previous, value)
                         logging.exception('Settings committed but durability uncertain; control outcome is uncertain')
                         return -errno.EIO, 0, control.flags
                     except (OSError, ValueError):
@@ -102,6 +159,7 @@ class Hardware:
                         except (OSError, ValueError):
                             logging.exception('Unable to roll back hardware write; hardware state uncertain')
                         return -errno.EIO, 0, control.flags
+                    self._record_armed_write(request, request.id, prior, previous, value)
                 else:
                     return -errno.EINVAL, 0, 0
                 return 0, value, control.flags
@@ -125,7 +183,6 @@ class Hardware:
             if failures:
                 details = '; '.join(f'{cid:#x}: {message}' for cid, message in failures)
                 raise RuntimeError(f'Capture settings replay failed; frames withheld: {details}')
-            self.hold_reported = False
 
 
 class RequestWorker(threading.Thread):
@@ -200,6 +257,11 @@ def _serve(config, stop):
             if hardware.camera is not None:
                 clients = endpoint.clients()
                 pipeline.update_clients(clients)
+                if clients:
+                    failures = hardware.discard_capture_resets(
+                        getattr(client, 'id', client) & 0xFFFFFFFF for client in clients)
+                    for cid, message in failures:
+                        logging.warning('Rollback restore %#x: %s', cid, message)
                 readers = len(clients)
                 if readers and not pipeline.active and now >= retry_stream:
                     logging.info('Starting physical capture for %d streaming reader(s)', readers)
